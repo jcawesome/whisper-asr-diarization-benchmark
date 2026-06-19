@@ -1,0 +1,54 @@
+# The experiment matrix. Every result row is keyed by
+# (engine, model, precision, stage, dataset, clip_id, run_n) for full pivotability.
+
+repeats:
+  timing: 3        # N timing repeats (warm-up discarded), report median + spread
+  accuracy: 1      # deterministic given seed
+seed: 1234
+
+# --- Transcription: engine × model × precision ---
+transcription:
+  cuda:                                  # ASUS GTX 1060 (Pascal) — int8 only (CC 6.1)
+    host: asus
+    models: [large-v3, large-v3-turbo, distil-large-v3, small]
+    precisions: [int8]
+  mlx:                                   # Mac M1 Pro — Metal
+    host: mac
+    models: [large-v3, large-v3-turbo, distil-large-v3, small]
+    precisions: [fp16, int4, int8]       # int8/q8 only where a converted model exists
+  cpu:                                   # Mac CPU reference
+    host: mac
+    models: [large-v3, small]
+    precisions: [int8]
+  fluidaudio:                            # Parakeet TDT — non-Whisper ASR (path A), CoreML
+    host: mac
+    models: [parakeet-tdt]
+    precisions: [coreml]
+
+# --- Diarization: engine × stack ---
+diarization:
+  cuda:        { host: asus, stack: "pyannote/speaker-diarization-community-1" }
+  mlx_b:       { host: mac,  stack: "soniqo pyannote-seg-3.0-mlx + wespeaker (sidecar)" }   # model-matched
+  mlx_a:       { host: mac,  stack: "fluidaudio sortformer (sidecar)" }                     # fastest path
+  cpu:         { host: mac,  stack: "pyannote (cpu)" }
+  sherpa_onnx: { host: mac,  stack: "pyannote-seg-3.0 onnx", optional: true }
+
+# --- Datasets (pinned subsets; references = txt transcript + RTTM) ---
+datasets:
+  ami_subset:                # multi-speaker meetings — primary WER + DER
+    meetings: []             # TODO: pin meeting IDs (~4-6 / ~1h)
+    metrics: [wer, cer, der, jer]
+  librispeech_testclean:     # clean single-speaker — controlled WER
+    utterances: []           # TODO: pin utterance IDs (~30 min)
+    metrics: [wer, cer]
+  youtube_clip:              # real-world WER + qualitative diarization
+    url: ""                  # TODO: pin a URL with human-verified captions
+    metrics: [wer]           # diarization qualitative unless hand-labeled
+
+# --- What to record per run ---
+telemetry:
+  timings: [load, transcribe, align, diarize]
+  cold_vs_warm: true
+  net_link: auto             # log wifi|wired per run (Mac WiFi until iDock C20 arrives)
+  power: true                # Wh via powermetrics (mac) / nvidia-smi+RAPL (asus)
+  peak_memory: true

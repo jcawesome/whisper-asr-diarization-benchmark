@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Env / secrets
+.env
+
+# Data — never commit audio, models, or build artifacts
+audio/
+datasets/data/
+*.wav
+*.mp3
+*.m4a
+*.mp4
+models/
+*.mlmodelc/
+.build/          # Swift package build artifacts
+.swiftpm/
+
+# Results — keep the final parquet + manifests, ignore scratch
+results/raw/
+results/_tmp/
+results/*.cache
+
+# Quarto / report build
+report/*_files/
+report/.quarto/
+*.html
+
+# macOS
+.DS_Store

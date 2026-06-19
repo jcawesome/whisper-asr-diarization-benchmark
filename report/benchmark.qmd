@@ -1,0 +1,58 @@
+---
+title: "Whisper ASR + Diarization: CUDA vs Apple Silicon vs CPU"
+subtitle: "Speed, accuracy, power, and cost on a homelab"
+author: "Jan Carlo Pagtalunan"
+date: last-modified
+format:
+  html:
+    toc: true
+    code-fold: true
+    theme: cosmo
+jupyter: python3
+---
+
+```{python}
+#| label: load
+#| echo: false
+import pandas as pd
+from pathlib import Path
+p = Path("../results/results.parquet")
+df = pd.read_parquet(p) if p.exists() else pd.DataFrame()
+```
+
+> This report reads `results/results.parquet` only — it never re-runs compute.
+> Regenerate data with `make bench`; re-render with `make report`.
+
+## 1. Motivation
+
+Homelab meeting-minutes: local transcription + diarization, and the local-vs-cloud question.
+(See design spec.)
+
+## 2. Hardware under test
+
+ASUS GTX 1060 6GB (Pascal, int8-only) · Apple M1 Pro 16GB (MLX/Metal + CoreML).
+
+## 3. Methodology
+
+Datasets (AMI / LibriSpeech / YouTube), metrics (WER·CER · DER·JER · RTF · power · cost),
+N=3 timing repeats, fixed seeds, NAS model registry, link-state logged per run.
+
+## 4. Results
+
+### Speed — RTF + cold vs warm
+### Transcription accuracy — WER / CER (fp16 vs int8 vs int4)
+### Diarization accuracy — DER / JER (CUDA vs MLX-A/B vs CPU)
+### Efficiency — power, dual cost, speed↔accuracy Pareto
+
+## 5. Hardware vs quantization
+
+## 6. Recommendations
+
+## 7. Limitations & reproduce
+
+## 8. Appendix — full results table
+
+```{python}
+#| echo: false
+df
+```
