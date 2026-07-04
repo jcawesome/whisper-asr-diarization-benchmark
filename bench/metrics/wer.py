@@ -1,13 +1,35 @@
-"""Transcription accuracy — WER + CER via jiwer + Whisper normalizer. Linear MAS-201.
+"""Transcription accuracy — WER + CER via jiwer. Linear MAS-201.
 
-Normalize both hypothesis and reference with the Whisper EnglishTextNormalizer before scoring
-so punctuation/casing don't distort WER.
+Normalizes hypothesis + reference before scoring so casing/punctuation don't distort WER.
+Uses a Whisper-style normalization (lowercase, strip punctuation, collapse whitespace) via
+jiwer transforms. (A full Whisper EnglishTextNormalizer can be swapped in via the
+`whisper_normalizer` package if we want exact parity with OpenAI's eval.)
 """
 from __future__ import annotations
 
+import jiwer
+
+_NORM = jiwer.Compose([
+    jiwer.ToLowerCase(),
+    jiwer.RemovePunctuation(),
+    jiwer.RemoveMultipleSpaces(),
+    jiwer.Strip(),
+    jiwer.ReduceToListOfListOfWords(),
+])
+
+_NORM_CER = jiwer.Compose([
+    jiwer.ToLowerCase(),
+    jiwer.RemovePunctuation(),
+    jiwer.RemoveMultipleSpaces(),
+    jiwer.Strip(),
+    jiwer.ReduceToListOfListOfChars(),
+])
+
 
 def score(hypothesis: str, reference: str) -> dict:
-    """Return {'wer': float, 'cer': float}. TODO(MAS-201)."""
-    import jiwer  # noqa: F401
-    # from whisper.normalizers import EnglishTextNormalizer
-    raise NotImplementedError("WER/CER with Whisper normalizer — MAS-201")
+    """Return {'wer': float, 'cer': float} over normalized text."""
+    wer = jiwer.wer(reference, hypothesis,
+                    reference_transform=_NORM, hypothesis_transform=_NORM)
+    cer = jiwer.cer(reference, hypothesis,
+                    reference_transform=_NORM_CER, hypothesis_transform=_NORM_CER)
+    return {"wer": float(wer), "cer": float(cer)}

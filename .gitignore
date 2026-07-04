@@ -33,3 +33,4 @@ report/.quarto/
 
 # macOS
 .DS_Store
+vendor/
