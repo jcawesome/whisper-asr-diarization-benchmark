@@ -55,6 +55,11 @@ is the next expansion.
   (via Soniqo) runs the *pyannote family* on the M1 GPU. That's the real "accurate **and** fast on
   Apple Silicon" question. FluidAudio uses Sortformer (a different model), so it can't answer it.
   **If Path B lands near pyannote's DER at MLX speed, the conclusion flips — that's the sequel.**
+  Status: **blocked, not abandoned** — the runner is built and Soniqo's CLI works, but this Mac
+  needs full Xcode installed (Metal shader compiler for MLX JIT) before it can execute; a one-shot
+  script (`scripts/run_pathb_bench.py`) is ready to go the moment that's resolved (see HANDOFF.md).
+  This gap itself might be worth a footnote in the post — "even the Mac's own toolchain assumes you
+  have the multi-GB IDE installed, not just the CLI tools."
 
 ## Suggested article arc
 1. The question + why a homelabber cares (local meeting minutes, privacy, old hardware).

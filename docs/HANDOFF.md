@@ -27,6 +27,49 @@ the sequel the article is set up for.
 - Repo is **git `main`, local only (unpushed)** — stay local until the study is done.
 - **ASUS is powered OFF.** Path B is **Mac-only** and does NOT need it (pyannote-1060 results are
   already cached). Only wake the ASUS if you want to re-run/expand pyannote.
+- **Path B is BLOCKED on a missing Metal toolchain — de-risk is DONE, this is the only gap.**
+  Everything up to "run the benchmark" is finished and ready to fire in one command:
+  - Soniqo (`soniqo/speech-swift`) cloned into `vendor/speech-swift` (gitignored). Its CLI is
+    `speech diarize <wav> [--rttm]` — pyannote is the **default** engine (segmentation MLX +
+    WeSpeaker MLX embeddings), exactly Path B. No custom converter needed for RTTM — the CLI
+    emits RTTM natively with `--rttm`; `bench/runners/soniqo_rttm.py::normalize_uri` just fixes
+    the URI column to the bare meeting id.
+  - Built successfully: `vendor/speech-swift/.build/arm64-apple-macosx/release/speech` (release
+    build, ~15 min, `swift build --product speech -c release`). **Gotcha:** SPM's internal bare-repo
+    cache is blocked by this Mac's global git `safe.bareRepository=explicit` — do NOT change that
+    global git config; scope the override to the single build invocation instead:
+    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all swift build ...`
+  - **The blocker:** running `speech diarize` fails at runtime —
+    `MLX error: Failed to load the default metallib ... library not found` — because MLX JIT-compiles
+    its Metal shaders at build/first-run time via `xcrun metal`/`metallib`, and **this Mac only has
+    Xcode Command Line Tools installed, not full Xcode.app** (confirmed: `mdfind` finds no
+    `com.apple.dt.Xcode` bundle anywhere; `xcodebuild -downloadComponent MetalToolchain` refuses
+    with "requires Xcode, but active developer directory is a command line tools instance").
+    Soniqo's segmentation model is **hardcoded to MLX** (`Sources/SpeechVAD/Segmentation.swift`
+    imports `MLX`/`MLXNN` directly) — the `--embedding-engine coreml` flag only swaps the WeSpeaker
+    stage, not segmentation, so there is no way to dodge Metal for the pyannote engine in this
+    toolkit. This is a hard environment gap, not a code problem.
+  - **Fix in progress:** installing full Xcode (App Id `497799835`, ~2.35 GB per the App Store API,
+    macOS 26.2+ required, this Mac is 26.5.1 — compatible) via the App Store. `mas install 497799835`
+    (via `brew install mas`) is already authenticated to the right Apple ID but **requires an
+    interactive sudo password** — cannot be scripted headlessly. Opened
+    `macappstore://apps.apple.com/app/id497799835` for a one-click GUI install instead (no sudo
+    needed that way). **As of this write-up the user was away from the laptop and couldn't click
+    Install** — so this is paused, not abandoned.
+  - **Definition of "unblocked":** `/Applications/Xcode.app` exists. Then:
+    ```bash
+    sudo xcode-select -s /Applications/Xcode.app   # only if xcode-select still points at CLT
+    xcrun --find metal                              # should now resolve
+    cd vendor/speech-swift && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository \
+      GIT_CONFIG_VALUE_0=all swift build --product speech -c release   # relink, ~1 min once cached
+    cd ../.. && .venv/bin/python scripts/run_pathb_bench.py             # the whole benchmark, one shot
+    ```
+  - `scripts/run_pathb_bench.py` is written, syntax-checked, and ready — it runs all 5 AMI meetings
+    through `speech diarize` (twice each: once plain-text mode to capture the CLI's self-reported
+    pure-inference "Diarization took Xs" line, once `--rttm` for the hypothesis), scores each with
+    `der.py` (UEM + collar — **never trust the CLI's own `--score-against` DER**, same gotcha as
+    FluidAudio), wraps in `telemetry.power.sample_mac()`, and writes `results/pathb_results.parquet`.
+    Nothing else needs to be written — just run it once Metal works.
 
 ## Environment map
 

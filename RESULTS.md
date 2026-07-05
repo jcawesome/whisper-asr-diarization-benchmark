@@ -26,9 +26,13 @@ scored with the **same** `pyannote.metrics` DER (our `bench/metrics/der.py`) aga
 
 **Caveats / next**
 - FluidAudio ran with **default** streaming params; threshold tuning may improve its DER.
-- **Path B not yet tested:** `pyannote-segmentation-3.0-mlx` + WeSpeaker (Soniqo) would give
+- **Path B blocked, not abandoned:** `pyannote-segmentation-3.0-mlx` + WeSpeaker (Soniqo) would give
   *pyannote-family* models on the M1 GPU — the untested "accurate **and** fast on Apple Silicon"
-  combination. That's the key follow-up.
+  combination. The runner (`scripts/run_pathb_bench.py`) is built and ready; Soniqo's CLI is built
+  and works, but this Mac lacks the Metal shader compiler needed at runtime (only Xcode Command
+  Line Tools installed, not full Xcode.app — Soniqo's segmentation stage is hardcoded to MLX, no
+  CoreML fallback). Installing Xcode via the App Store is in progress. See `docs/HANDOFF.md` for
+  the exact 3-command sequence to finish this once Xcode lands.
 - Single-mic (SDM/Mix-Headset), 5 meetings. Expand to the full AMI test set for tighter numbers.
 
 ## Transcription
