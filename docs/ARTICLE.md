@@ -112,7 +112,8 @@ answer is rarely as clean as either side of that argument wants it to be.
 ---
 
 *Full methodology, raw results, and the complete "getting Soniqo to build at all" saga are
-written up in my benchmark repo — happy to share for anyone who wants to reproduce this or push
-the MLX side further (I have some ideas on threshold tuning that I didn't get to). What's your
+public in the benchmark repo:
+<https://github.com/jcawesome/whisper-asr-diarization-benchmark> — reproduce it, or push the MLX
+side further (I have some ideas on threshold tuning that I didn't get to). What's your
 experience been running local AI workloads on Apple Silicon vs. older dedicated GPUs? Curious
 if this tracks with what others are seeing.*
