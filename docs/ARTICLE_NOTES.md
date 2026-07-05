@@ -10,28 +10,39 @@ Conventional wisdom from an earlier spike (MAS-187): the old **GTX 1060** beats 
 mostly because diarization was the bottleneck and the Mac had no GPU-accelerated path. Then MLX /
 CoreML diarization shipped for Apple Silicon (Jan 2026). Does it flip the result? We measured.
 
-**Headline:** *Apple Silicon can now diarize blazingly fast — but not yet accurately. The humble
-GTX 1060 still wins where it counts.*
+**Headline:** *Apple Silicon can now diarize blazingly fast — and picking the right model family
+gets it a lot closer to GPU accuracy. But the humble GTX 1060 still wins where it counts.*
 
 ## The setup (methodology — emphasize rigor)
 
-- **Contenders:** FluidAudio (Sortformer, CoreML/ANE on **M1 Pro**) vs `pyannote/speaker-diarization-community-1` (PyTorch/CUDA on **GTX 1060**).
+- **Contenders:** FluidAudio (Sortformer, CoreML/ANE on **M1 Pro**) vs
+  `pyannote/speaker-diarization-community-1` (PyTorch/CUDA on **GTX 1060**) vs Soniqo
+  (pyannote segmentation + WeSpeaker, MLX on **M1 Pro** — the *pyannote family*, native to
+  Apple Silicon, aka "Path B").
 - **Data:** 5 AMI test meetings (real multi-speaker meetings), 16 kHz mono.
 - **Ground truth:** canonical AMI `only_words` references + **UEM evaluation regions + 0.25 s collar** — the standard protocol.
-- **Fair scoring:** BOTH engines scored by the **same** `pyannote.metrics` DER. This is the crux.
+- **Fair scoring:** ALL THREE engines scored by the **same** `pyannote.metrics` DER. This is the crux.
 
 ## The findings
 
-### 1. The tradeoff (the main result)
-| | pyannote / GTX 1060 | FluidAudio / M1 Pro |
-|---|---|---|
-| Mean DER (lower = better) | **15.4%** | 34.6% |
-| DER range | 14–18% (consistent) | 20–56% (erratic) |
-| Mean time / meeting | 96 s | **39 s (~2.5× faster)** |
+### 1. The three-way tradeoff (the main result)
+| | pyannote / GTX 1060 | Soniqo (pyannote-MLX) / M1 Pro | FluidAudio (Sortformer) / M1 Pro |
+|---|---|---|---|
+| Mean DER (lower = better) | **15.4%** | 22.2% | 34.6% |
+| Mean time / meeting | 96 s | **23 s (~4.2× faster than 1060)** | 39 s |
 
-pyannote is **~2.2× more accurate and far more consistent**; FluidAudio is **~2.5× faster** but
-its accuracy swings wildly (one meeting, IS1009a, hit **56% DER** — a near-failure). For minutes
-where mislabeling the speaker corrupts the record, accuracy wins → the **1060 is the right call**.
+Three findings, not one:
+- **The 1060 still wins on accuracy** — 15.4% DER, and remarkably consistent (14–18% range).
+  For minutes where mislabeling the speaker corrupts the record, that's still the right call.
+- **Model family matters more than hardware.** Both Apple-Silicon contenders run on the *same
+  M1 Pro*, but Soniqo (pyannote's own models, via MLX) is **1.6× more accurate AND 1.7× faster**
+  than FluidAudio (Sortformer) — beating it on both axes simultaneously. If you're stuck on Apple
+  Silicon, the model you pick matters more than the hardware you're running it on.
+- **Path B doesn't flip the verdict, but it reframes it.** Running pyannote's *own* segmentation
+  + embedding models on the M1 GPU narrows the accuracy gap from 2.2× to 1.4× while still being
+  ~4× faster — real progress, not a wash. It just isn't parity: same model family, different
+  runtime (MLX vs PyTorch/CUDA) and untuned defaults (cluster threshold 0.715 carried over
+  as-is) still leave real accuracy on the table for the GPU.
 
 ### 2. The cautionary tale (the most shareable bit)
 FluidAudio's **own** benchmark reported **15.1% DER** on ES2004a. Scored uniformly against the same
@@ -51,22 +62,29 @@ is the next expansion.
 ## Caveats to state honestly in the post
 - FluidAudio ran at **default** streaming params; threshold tuning may narrow the accuracy gap.
 - Single-distant-mic (Mix-Headset), 5 meetings — directionally strong, not a full leaderboard.
-- **The most important untested cell:** **Path B** — `pyannote-segmentation-3.0-mlx` + WeSpeaker
-  (via Soniqo) runs the *pyannote family* on the M1 GPU. That's the real "accurate **and** fast on
-  Apple Silicon" question. FluidAudio uses Sortformer (a different model), so it can't answer it.
-  **If Path B lands near pyannote's DER at MLX speed, the conclusion flips — that's the sequel.**
-  Status: **blocked, not abandoned** — the runner is built and Soniqo's CLI works, but this Mac
-  needs full Xcode installed (Metal shader compiler for MLX JIT) before it can execute; a one-shot
-  script (`scripts/run_pathb_bench.py`) is ready to go the moment that's resolved (see HANDOFF.md).
-  This gap itself might be worth a footnote in the post — "even the Mac's own toolchain assumes you
-  have the multi-GB IDE installed, not just the CLI tools."
+- **Path B (Soniqo, pyannote-MLX) also ran with untuned defaults** — MLX embedding engine,
+  cluster threshold 0.715 (the CoreML/Python original's value, not re-tuned for MLX). Given the
+  gap to the 1060 (1.4×) is already smaller than FluidAudio's (2.2×), tuning is the most promising
+  next lever, and it's plausible it narrows further with work — but as measured, it does not
+  reach pyannote/1060 parity.
+- One Soniqo meeting (ES2004a) reported 8 distinct speaker IDs vs AMI's ~4 real speakers — some
+  over-segmentation, likely contributing to its DER via confusion/false-alarm.
+- **Fun/telling footnote:** getting Path B running required installing full Xcode (not just
+  Command Line Tools) *and* Apple's separately-downloadable Metal Toolchain component, *and*
+  discovering that `swift build` (the standard SwiftPM CLI) cannot compile MLX's Metal shaders at
+  all — only `xcodebuild` can. Even on Apple's own hardware, using Apple's own GPU acceleration
+  framework from the command line has real friction. Might be worth a paragraph on its own.
 
 ## Suggested article arc
 1. The question + why a homelabber cares (local meeting minutes, privacy, old hardware).
 2. "Everyone says Apple Silicon is a beast now" → the naive fast-RTF number (162× real-time!).
-3. The twist: measure accuracy properly → it's mediocre + erratic.
+3. The twist: measure accuracy properly → it's mediocre + erratic (FluidAudio/Sortformer).
 4. The cautionary tale (self-reported vs uniform scoring).
-5. Verdict + nuance (fast ≠ good; the 1060 endures) + the Path-B cliffhanger.
+5. The sequel: does using pyannote's *own* models on the M1 GPU (Path B / Soniqo) close the gap?
+   Partially — beats FluidAudio outright, narrows the gap to the 1060 from 2.2× to 1.4×, stays
+   ~4× faster — but doesn't reach parity. Model family beats hardware; hardware still isn't destiny.
+6. Verdict + nuance (fast ≠ good, but *which* fast-model you pick on Apple Silicon matters a lot;
+   the 1060 endures for now) + the friction-of-building-Path-B aside.
 
 ## Provenance
 Repo: `whisper-asr-diarization-benchmark` · Design spec + MAS-187:

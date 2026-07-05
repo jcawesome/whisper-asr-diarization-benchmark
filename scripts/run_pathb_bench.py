@@ -9,6 +9,7 @@ run in telemetry.power.sample_mac() for energy. Writes results/pathb_results.par
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -21,7 +22,14 @@ from bench.metrics.der import score
 from bench.runners.soniqo_rttm import normalize_uri
 from bench.telemetry.power import sample_mac
 
-BIN = "vendor/speech-swift/.build/arm64-apple-macosx/release/speech"
+# swift build cannot compile MLX's Metal shaders (mlx-swift README: "SwiftPM (command line)
+# cannot build the Metal shaders so the ultimate build has to be done via Xcode") — the
+# working binary + its mlx-swift_Cmlx.bundle (compiled metallib) live in Xcode's DerivedData,
+# built via: xcodebuild build -scheme speech -configuration Release -destination
+# 'platform=macOS' -skipPackagePluginValidation (the last flag dodges a CudaBuild plugin
+# validation failure unrelated to our macOS-only build).
+BIN = str(Path.home() / "Library/Developer/Xcode/DerivedData"
+          "/speech-swift-clordgvssskbbfayrisaaybosmxo/Build/Products/Release/speech")
 REF_DIR = Path("vendor/AMI-diarization-setup/only_words/rttms/test")
 UEM_DIR = Path("vendor/AMI-diarization-setup/uems/test")
 AMI_DIR = Path.home() / "FluidAudioDatasets/ami_official/sdm"
@@ -31,9 +39,14 @@ MEETINGS = sys.argv[1:] or ["ES2004a", "IS1009a", "ES2004d", "TS3003d", "EN2002a
 
 _ELAPSED_RE = re.compile(r"Diarization took ([\d.]+)s")
 
+# MLX needs Apple's Metal toolchain (metal/metallib) to JIT its GPU kernels; this Mac's
+# xcode-select still points at Command Line Tools, so scope Xcode in via env instead of
+# touching the system-wide default.
+_ENV = {**os.environ, "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer"}
+
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    return subprocess.run(cmd, capture_output=True, text=True, env=_ENV, **kw)
 
 
 def soniqo(m: str, wav: Path, ref: Path, uem: Path) -> dict:
@@ -51,7 +64,8 @@ def soniqo(m: str, wav: Path, ref: Path, uem: Path) -> dict:
     r2 = run([BIN, "diarize", str(wav), "--rttm"])
     if r2.returncode != 0:
         raise RuntimeError(f"soniqo --rttm run failed: {r2.stderr[-2000:]}")
-    rttm_path.write_text(r2.stdout)
+    speaker_lines = [l for l in r2.stdout.splitlines() if l.startswith("SPEAKER ")]
+    rttm_path.write_text("\n".join(speaker_lines) + "\n")
     normalize_uri(str(rttm_path), m)
 
     s = score(str(rttm_path), str(ref), uem=str(uem))

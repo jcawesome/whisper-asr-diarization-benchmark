@@ -24,16 +24,55 @@ scored with the **same** `pyannote.metrics` DER (our `bench/metrics/der.py`) aga
 - This **vindicates the MAS-187 choice** of the 1060/pyannote pipeline where accuracy matters,
   and refines the MLX re-eval: the Apple-Silicon diarization path is *fast but less accurate*.
 
-**Caveats / next**
+**Caveats**
 - FluidAudio ran with **default** streaming params; threshold tuning may improve its DER.
-- **Path B blocked, not abandoned:** `pyannote-segmentation-3.0-mlx` + WeSpeaker (Soniqo) would give
-  *pyannote-family* models on the M1 GPU — the untested "accurate **and** fast on Apple Silicon"
-  combination. The runner (`scripts/run_pathb_bench.py`) is built and ready; Soniqo's CLI is built
-  and works, but this Mac lacks the Metal shader compiler needed at runtime (only Xcode Command
-  Line Tools installed, not full Xcode.app — Soniqo's segmentation stage is hardcoded to MLX, no
-  CoreML fallback). Installing Xcode via the App Store is in progress. See `docs/HANDOFF.md` for
-  the exact 3-command sequence to finish this once Xcode lands.
 - Single-mic (SDM/Mix-Headset), 5 meetings. Expand to the full AMI test set for tighter numbers.
+
+## Path B: pyannote-family diarization on the M1 GPU (Soniqo, MLX)
+
+**Setup:** same 5 AMI meetings, same scoring (`der.py`, UEM + 0.25s collar). Engine: Soniqo
+(`soniqo/speech-swift`)'s default `speech diarize` pipeline — pyannote segmentation (MLX) +
+WeSpeaker embeddings (MLX) — i.e. the *pyannote family of models*, running natively on the M1
+Pro GPU via MLX, not CoreML/ANE like FluidAudio's Sortformer.
+
+| Meeting | Soniqo DER (collar) | Soniqo time |
+|---------|---------------------:|------------:|
+| ES2004a | 18.0% | 12.1 s |
+| IS1009a | 23.6% |  9.5 s |
+| ES2004d | 18.8% | 30.2 s |
+| TS3003d | 24.8% | 34.0 s |
+| EN2002a | 26.0% | 27.9 s |
+| **Mean** | **22.2%** | **22.7 s** |
+
+| | pyannote / GTX 1060 | Soniqo (pyannote-MLX) / M1 Pro | FluidAudio (Sortformer) / M1 Pro |
+|---|---|---|---|
+| Mean DER (collar) | **15.4%** | 22.2% | 34.6% |
+| Mean time/meeting | 95.7 s | **22.7 s** | 38.6 s |
+
+**Verdict: the conclusion does NOT flip, but it narrows — and Path B changes the Apple-Silicon
+recommendation.** Soniqo's pyannote-MLX pipeline is **~1.4× less accurate than the 1060** (22.2%
+vs 15.4%) but **~4.2× faster** (22.7s vs 95.7s). It does **not** match pyannote's own accuracy at
+MLX speed — same model family, but the MLX segmentation/embedding weights and/or default
+clustering threshold (0.715, tuned for the CoreML/Python originals) aren't reproducing 1060-level
+DER on this Mac. Critically, though, Soniqo beats FluidAudio on **both axes** at once — **1.6×
+more accurate (22.2% vs 34.6%) and 1.7× faster (22.7s vs 38.6s)** — so "pyannote family via MLX"
+is strictly the better Apple-Silicon option over Sortformer/FluidAudio. For accuracy-critical
+meeting minutes, the **1060 still wins**; if Apple Silicon is the only option, **use Soniqo, not
+FluidAudio**.
+
+**Caveats**
+- Used Soniqo's default cluster threshold (0.715) and embedding engine (MLX); untuned. Given the
+  gap to pyannote/1060 is smaller than FluidAudio's, threshold/engine tuning is the most promising
+  lever for a future re-eval (`--embedding-engine coreml`, `--cluster-threshold`).
+- `speech diarize` on ES2004a reported 8 distinct speaker labels vs AMI's ~4 real speakers —
+  some over-segmentation/spurious speaker IDs, which the DER's confusion/false-alarm components
+  (not reported here, see `bench/metrics/der.py` for the breakdown) would partly capture.
+- Build note: `swift build` (SwiftPM CLI) **cannot** compile MLX's Metal shaders — mlx-swift's own
+  README says so explicitly. Working binary had to be built via
+  `xcodebuild build -scheme speech -configuration Release -destination 'platform=macOS'
+  -skipPackagePluginValidation` (the last flag dodges an unrelated CudaBuild plugin validation
+  failure), producing the binary + its `mlx-swift_Cmlx.bundle` (compiled metallib) together in
+  Xcode's DerivedData. See `docs/HANDOFF.md` for the full resolved sequence.
 
 ## Transcription
 Prior single-clip measurement (to be expanded into the full model×precision matrix with WER on

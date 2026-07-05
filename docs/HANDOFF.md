@@ -1,75 +1,83 @@
-# HANDOFF — Path B (pyannote-MLX diarization on Apple Silicon)
+# HANDOFF — Path B (pyannote-MLX diarization on Apple Silicon) — COMPLETE
 
-Self-contained context for a fresh agent session to run **Path B** independently. Read this +
-[`ARTICLE_NOTES.md`](ARTICLE_NOTES.md) + [`../RESULTS.md`](../RESULTS.md) and you have everything.
+Path B is **done** (2026-07-05). This doc is now a historical record of the environment gotchas
+in case a future session needs to re-run, re-tune, or extend it (e.g. `--cluster-threshold`
+tuning, `--embedding-engine coreml`, or expanding past 5 meetings). Full results + verdict in
+[`../RESULTS.md`](../RESULTS.md) and the article framing in [`ARTICLE_NOTES.md`](ARTICLE_NOTES.md).
 
-## The mission
+## The mission (resolved)
 
-Test **Path B**: run the **pyannote-family** diarization models on the **M1 Pro GPU** via MLX/CoreML
-(`pyannote-segmentation-3.0-mlx` + WeSpeaker embeddings, packaged in **Soniqo / speech-swift**),
-score DER on the same 5 AMI meetings, and compare to the results we already have:
+Tested **Path B**: run the **pyannote-family** diarization models on the **M1 Pro GPU** via MLX
+(pyannote segmentation + WeSpeaker embeddings, packaged in **Soniqo / speech-swift**), scored DER
+on the same 5 AMI meetings as the FluidAudio/pyannote study:
 
-| Engine (done) | Mean DER (AMI, UEM+collar) | Speed |
+| Engine | Mean DER (AMI, UEM+collar) | Speed |
 |---|---|---|
 | pyannote community-1 — **GTX 1060** | **15.4%** | 96 s/meeting |
-| FluidAudio Sortformer — **M1** | 34.6% | 39 s/meeting |
-| **pyannote-MLX (Soniqo) — M1** | **← THIS IS PATH B** | ? |
+| Soniqo (pyannote-MLX) — **M1 Pro** | 22.2% | **23 s/meeting** |
+| FluidAudio Sortformer — **M1 Pro** | 34.6% | 39 s/meeting |
 
-**The question that could flip the verdict:** does running *pyannote's own models* on the M1 GPU
-give **~pyannote accuracy (≈15%) at MLX speed**? If yes → Apple Silicon wins outright and the
-blog conclusion reverses. If it's slow or inaccurate → the 1060 verdict stands. Either way it's
-the sequel the article is set up for.
+**Verdict: does NOT flip.** The 1060 is still most accurate. But Path B narrows the gap from 2.2×
+to 1.4× while staying ~4.2× faster than the 1060, AND beats FluidAudio outright on both accuracy
+(1.6×) and speed (1.7×) — same M1 Pro hardware, better model family. Practical takeaway: on Apple
+Silicon, prefer pyannote-MLX (Soniqo) over FluidAudio/Sortformer regardless; but for
+accuracy-critical work, the 1060 remains the right call. Full breakdown in RESULTS.md.
 
-## Current state (2026-07-05)
+## How it was resolved — re-run recipe
 
-- **Diarization study COMPLETE** for FluidAudio (M1) vs pyannote (1060) — see RESULTS.md. Verdict:
-  1060/pyannote 2.2× more accurate; FluidAudio 2.5× faster but erratic (20–56% DER).
-- Repo is **git `main`, local only (unpushed)** — stay local until the study is done.
-- **ASUS is powered OFF.** Path B is **Mac-only** and does NOT need it (pyannote-1060 results are
-  already cached). Only wake the ASUS if you want to re-run/expand pyannote.
-- **Path B is BLOCKED on a missing Metal toolchain — de-risk is DONE, this is the only gap.**
-  Everything up to "run the benchmark" is finished and ready to fire in one command:
-  - Soniqo (`soniqo/speech-swift`) cloned into `vendor/speech-swift` (gitignored). Its CLI is
-    `speech diarize <wav> [--rttm]` — pyannote is the **default** engine (segmentation MLX +
-    WeSpeaker MLX embeddings), exactly Path B. No custom converter needed for RTTM — the CLI
-    emits RTTM natively with `--rttm`; `bench/runners/soniqo_rttm.py::normalize_uri` just fixes
-    the URI column to the bare meeting id.
-  - Built successfully: `vendor/speech-swift/.build/arm64-apple-macosx/release/speech` (release
-    build, ~15 min, `swift build --product speech -c release`). **Gotcha:** SPM's internal bare-repo
-    cache is blocked by this Mac's global git `safe.bareRepository=explicit` — do NOT change that
-    global git config; scope the override to the single build invocation instead:
-    `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all swift build ...`
-  - **The blocker:** running `speech diarize` fails at runtime —
-    `MLX error: Failed to load the default metallib ... library not found` — because MLX JIT-compiles
-    its Metal shaders at build/first-run time via `xcrun metal`/`metallib`, and **this Mac only has
-    Xcode Command Line Tools installed, not full Xcode.app** (confirmed: `mdfind` finds no
-    `com.apple.dt.Xcode` bundle anywhere; `xcodebuild -downloadComponent MetalToolchain` refuses
-    with "requires Xcode, but active developer directory is a command line tools instance").
-    Soniqo's segmentation model is **hardcoded to MLX** (`Sources/SpeechVAD/Segmentation.swift`
-    imports `MLX`/`MLXNN` directly) — the `--embedding-engine coreml` flag only swaps the WeSpeaker
-    stage, not segmentation, so there is no way to dodge Metal for the pyannote engine in this
-    toolkit. This is a hard environment gap, not a code problem.
-  - **Fix in progress:** installing full Xcode (App Id `497799835`, ~2.35 GB per the App Store API,
-    macOS 26.2+ required, this Mac is 26.5.1 — compatible) via the App Store. `mas install 497799835`
-    (via `brew install mas`) is already authenticated to the right Apple ID but **requires an
-    interactive sudo password** — cannot be scripted headlessly. Opened
-    `macappstore://apps.apple.com/app/id497799835` for a one-click GUI install instead (no sudo
-    needed that way). **As of this write-up the user was away from the laptop and couldn't click
-    Install** — so this is paused, not abandoned.
-  - **Definition of "unblocked":** `/Applications/Xcode.app` exists. Then:
-    ```bash
-    sudo xcode-select -s /Applications/Xcode.app   # only if xcode-select still points at CLT
-    xcrun --find metal                              # should now resolve
-    cd vendor/speech-swift && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository \
-      GIT_CONFIG_VALUE_0=all swift build --product speech -c release   # relink, ~1 min once cached
-    cd ../.. && .venv/bin/python scripts/run_pathb_bench.py             # the whole benchmark, one shot
-    ```
-  - `scripts/run_pathb_bench.py` is written, syntax-checked, and ready — it runs all 5 AMI meetings
-    through `speech diarize` (twice each: once plain-text mode to capture the CLI's self-reported
-    pure-inference "Diarization took Xs" line, once `--rttm` for the hypothesis), scores each with
-    `der.py` (UEM + collar — **never trust the CLI's own `--score-against` DER**, same gotcha as
-    FluidAudio), wraps in `telemetry.power.sample_mac()`, and writes `results/pathb_results.parquet`.
-    Nothing else needs to be written — just run it once Metal works.
+To re-run (e.g. after tuning `--cluster-threshold` or trying `--embedding-engine coreml`):
+```bash
+cd vendor/speech-swift
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all \
+xcodebuild build -scheme speech -configuration Release -destination 'platform=macOS' \
+  -skipPackagePluginValidation
+cd ../.. && .venv/bin/python scripts/run_pathb_bench.py
+```
+The binary + its compiled metallib bundle land together in Xcode's DerivedData (path is baked
+into `scripts/run_pathb_bench.py`'s `BIN` constant — update it if DerivedData gets cleared, since
+the hash in the path changes per project location/state).
+
+## Environment gotchas hit along the way (all resolved, kept for reference)
+
+- **This Mac started with only Xcode Command Line Tools, not full Xcode.app.** `swift build`
+  produced a `speech` binary that crashed at runtime: `MLX error: Failed to load the default
+  metallib ... library not found`. Root cause turned out to be two-layered (see below), not
+  simply "install Xcode."
+- **Installing Xcode itself needs a human click.** `mas install <id>` requires an interactive
+  sudo password that can't be scripted headlessly. Fix: `open macappstore://apps.apple.com/app/id497799835`
+  to open the GUI App Store page, then the user clicks Get/Install themselves. Only select the
+  "macOS" platform component (~9.45GB) — iOS/watchOS/tvOS/visionOS SDKs aren't needed and add
+  ~29GB for nothing.
+- **Xcode's license must be accepted via `sudo xcodebuild -license accept`** — also needs an
+  interactive sudo password, also can't be scripted. The user ran this themselves in Terminal.
+- **Even with full Xcode installed, `xcrun --find metallib` still failed.** Modern Xcode (26.x)
+  no longer bundles the Metal shader compiler/linker at all — Apple split it into a separately
+  downloadable **"Metal Toolchain"** component. Fix (works via `DEVELOPER_DIR` override, no sudo
+  needed once Xcode itself exists): `xcodebuild -downloadComponent MetalToolchain` (~688MB).
+- **The real showstopper: `swift build` (SwiftPM CLI) cannot compile MLX's Metal shaders, full
+  stop — confirmed directly in mlx-swift's own README**: *"SwiftPM (command line) cannot build the
+  Metal shaders so the ultimate build has to be done via Xcode."* No amount of `DEVELOPER_DIR`
+  env-var tricks fixes this for `swift build` specifically — it's a hard SwiftPM/Xcode-build-system
+  split, confirmed via mlx-swift-examples' own `mlx-run` wrapper script (which shells out to
+  `xcodebuild -showBuildSettings` to find the binary, never `swift build`). The real fix is to
+  build via `xcodebuild` instead:
+  `xcodebuild build -scheme speech -configuration Release -destination 'platform=macOS'`.
+- **First `xcodebuild` attempt failed anyway**: `Validate plug-in "CudaBuild" in package
+  "mlx-swift"` — Xcode's build-tool-plugin sandboxing rejects mlx-swift's (irrelevant, CUDA-only)
+  build plugin. Fix: add `-skipPackagePluginValidation` to the `xcodebuild` invocation.
+- **The working binary + its metallib bundle end up in Xcode's DerivedData**
+  (`~/Library/Developer/Xcode/DerivedData/speech-swift-<hash>/Build/Products/Release/`), a
+  completely different tree from SwiftPM's own `.build/` — don't go looking for it there.
+- **SPM's bare-repo cache (both project-local `.build/repositories` AND the global
+  `~/Library/Caches/org.swift.swiftpm/repositories`) is blocked by this Mac's global git
+  `safe.bareRepository=explicit`.** Don't change that global git config — scope the override to
+  each individual `swift build`/`xcodebuild` invocation instead:
+  `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.bareRepository GIT_CONFIG_VALUE_0=all <command>`.
+- **The `--rttm` CLI flag's stdout is contaminated with non-RTTM preamble** ("Loading audio: ...",
+  "Loaded N samples (Xs)") printed unconditionally before the RTTM lines — filter to lines
+  starting with `SPEAKER ` before writing/parsing the file, or `load_rttm()` (pandas-based)
+  chokes trying to parse the header text as RTTM columns.
 
 ## Environment map
 
@@ -150,8 +158,9 @@ s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(socket.SOL_SOCKE
 ```
 ASUS shutdown (sudoers `benchmark-shutdown` likely still on its disk): `ssh admin_jcawesome@192.168.68.126 'sudo -n shutdown -h +0'`.
 
-## Definition of done
+## Definition of done — MET (2026-07-05)
 
-`results/pathb_results.parquet` populated for ≥5 AMI meetings; Soniqo mean DER (UEM+collar) +
-speed measured and compared to 15.4% (pyannote/1060) and 34.6% (FluidAudio/M1); RESULTS.md +
-ARTICLE_NOTES.md updated with whether the verdict flips; committed locally.
+`results/pathb_results.parquet` populated for 5 AMI meetings (mean 22.2% DER, 22.7s/meeting);
+compared to 15.4% (pyannote/1060) and 34.6% (FluidAudio/M1); RESULTS.md + ARTICLE_NOTES.md +
+`project_mlx_vs_gpu_transcription` memory updated with the verdict (doesn't flip, but narrows the
+gap and beats FluidAudio outright); committed locally.
